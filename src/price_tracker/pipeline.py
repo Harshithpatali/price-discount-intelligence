@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import math
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,7 @@ def normalize_frame(frame: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     if "mrp" not in data:
         data["mrp"] = None
     data["mrp"] = pd.to_numeric(data["mrp"], errors="coerce")
+    data.loc[~data["mrp"].map(lambda value: pd.isna(value) or math.isfinite(float(value))), "mrp"] = None
     if "currency" not in data:
         data["currency"] = "INR"
     data["currency"] = data["currency"].fillna("INR").astype(str).str.upper().str.strip()
@@ -41,14 +43,15 @@ def normalize_frame(frame: pd.DataFrame) -> tuple[pd.DataFrame, int]:
         data["brand"] = None
     if "category" not in data:
         data["category"] = None
-    if "product_url" not in data:
-        data["product_url"] = None
+    for column in ("availability", "brand", "category", "product_url"):
+        data[column] = data[column].map(_clean_text)
 
     valid = (
         data["marketplace"].notna()
         & data["external_id"].notna()
         & data["title"].notna()
         & data["current_price"].notna()
+        & data["current_price"].map(lambda value: math.isfinite(float(value)))
         & (data["current_price"] > 0)
         & data["observed_at"].notna()
         & data["currency"].ne("")
