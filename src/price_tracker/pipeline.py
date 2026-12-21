@@ -70,8 +70,8 @@ def collect_csv(csv_path: str | Path, d1: Any, parquet_dir: str | Path) -> dict[
     frame = pd.read_csv(source)
     normalized, rejected = normalize_frame(frame)
     run_rows = d1.query(
-        "INSERT INTO collection_runs (source, status, rows_read, rows_rejected) "
-        "VALUES (?, 'running', ?, ?) RETURNING id",
+        "INSERT INTO collection_runs (id, source, status, rows_read, rows_rejected) "
+        "VALUES (lower(hex(randomblob(16))), ?, 'running', ?, ?) RETURNING id",
         [source.name, len(frame), rejected],
     )
     run_id = run_rows[0]["id"]
@@ -88,8 +88,9 @@ def collect_csv(csv_path: str | Path, d1: Any, parquet_dir: str | Path) -> dict[
                 product_id = product[0]["id"]
             else:
                 created = d1.query(
-                    "INSERT INTO products (title, brand, category) VALUES (?, ?, ?) RETURNING id",
-                    [row["title"], row.get("brand"), row.get("category")],
+                    "INSERT INTO products (id, title, brand, category) "
+                    "VALUES (lower(hex(randomblob(16))), ?, ?, ?) RETURNING id",
+                    [row["title"], row.get("brand"), row.get("category") or "Uncategorized"],
                 )
                 product_id = created[0]["id"]
 
@@ -102,15 +103,16 @@ def collect_csv(csv_path: str | Path, d1: Any, parquet_dir: str | Path) -> dict[
             else:
                 created = d1.query(
                     "INSERT INTO marketplace_listings "
-                    "(product_id, marketplace, external_id, product_url) VALUES (?, ?, ?, ?) RETURNING id",
+                    "(id, product_id, marketplace, external_id, product_url) "
+                    "VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?) RETURNING id",
                     [product_id, row["marketplace"], row["external_id"], row.get("product_url")],
                 )
                 listing_id = created[0]["id"]
 
             result = d1.query(
                 "INSERT OR IGNORE INTO price_observations "
-                "(listing_id, observed_at, current_price, mrp, currency, availability, discount_pct) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
+                "(id, listing_id, observed_at, current_price, mrp, currency, availability, discount_pct) "
+                "VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ?, ?) RETURNING id",
                 [
                     listing_id, row["observed_at"], float(row["current_price"]),
                     None if pd.isna(row["mrp"]) else float(row["mrp"]),
@@ -135,6 +137,6 @@ def collect_csv(csv_path: str | Path, d1: Any, parquet_dir: str | Path) -> dict[
         [status, inserted, error_message, run_id],
     )
     return {
-        "run_id": int(run_id), "status": status, "rows_read": len(frame),
+        "run_id": str(run_id), "status": status, "rows_read": len(frame),
         "rows_inserted": inserted, "rows_rejected": rejected,
     }
