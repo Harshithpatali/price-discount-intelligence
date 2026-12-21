@@ -1,11 +1,7 @@
 """Import locally generated scraper CSV files into the configured remote D1 database.
 
-Run:
-    python upload_to_d1.py
-    python upload_to_d1.py --csv results_mobile.csv --csv results_wireless_mouse.csv
-
-The uploader uses Wrangler's existing login (wrangler login). It does not need
-Cloudflare credentials in this repository or in a local .env file.
+The importer targets the tracker's namespaced tracker_* tables. This is important:
+the D1 database may also contain older products/listings tables from another schema.
 """
 from __future__ import annotations
 
@@ -31,17 +27,21 @@ def quote_sql(value: object | None) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
+def stable_id(prefix: str, value: str) -> str:
+    """Create deterministic text IDs compatible with tracker_* tables."""
+    return prefix + hashlib.sha256(value.encode("utf-8")).hexdigest()[:32]
+
+
 def parse_price(value: object) -> float | None:
-    """Parse INR values such as '₹1,299', '1,299.50' or '1299'."""
     if value is None:
         return None
-    cleaned = str(value).replace(",", "")
-    match = re.search(r"\d+(?:\.\d+)?", cleaned)
-    return float(match.group()) if match else None
+    match = re.search(r"\d+(?:,\d{3})*(?:\.\d+)?", str(value))
+    if not match:
+        return None
+    return float(match.group().replace(",", ""))
 
 
 def parse_rating(value: object) -> float | None:
-    """Parse ratings such as '4.2 out of 5 stars'."""
     if value is None:
         return None
     match = re.search(r"(?<!\d)([1-5](?:\.\d+)?)", str(value))
@@ -89,7 +89,11 @@ def read_csv_records(path: Path) -> list[dict[str, object]]:
             ]
             price = parse_price(raw_price)
             rating = parse_rating(raw_rating)
-            if not site or not title or price is None or price <= 0:
+            site = site.casefold()
+            if (
+                not site or not title or price is None or price <= 0
+                or site not in {"amazon", "flipkart"}
+            ):
                 print(
                     f"Skipping invalid row in {path.name}:{line_number}: "
                     f"{title[:70]}"
@@ -98,22 +102,24 @@ def read_csv_records(path: Path) -> list[dict[str, object]]:
 
             normalized = normalize_title(title)
             url = raw_url or None
-            listing_key = url or f"{site.casefold()}|{normalized}"
+            listing_key = url or f"{site}|{normalized}"
             records.append({
-                "site": site.casefold(),
+                "site": site,
                 "title": title,
                 "normalized_title": normalized,
+                "product_id": stable_id("p_", normalized),
+                "listing_id": stable_id("l_", f"{site}|{listing_key}"),
+                "observation_id": "",
                 "price": price,
                 "rating": rating,
                 "url": url,
                 "listing_key": listing_key,
-                "source_file": path.name,
             })
     return records
 
 
 def build_sql(file_records: list[tuple[str, str, list[dict[str, object]]]]) -> str:
-    """Build idempotent SQL; identical CSV bytes are imported only once."""
+    """Build repeat-safe SQL targeting the existing tracker_* schema."""
     statements = [
         "PRAGMA foreign_keys = ON;",
         """
@@ -140,38 +146,44 @@ def build_sql(file_records: list[tuple[str, str, list[dict[str, object]]]]) -> s
             "(file_hash, source_file, rows_imported) VALUES "
             f"({quote_sql(file_hash)}, {quote_sql(source_file)}, {len(records)});"
         )
-        # collection_runs has legacy schemas in existing D1 databases.
-        # CSV import tracking is handled by csv_imports, so do not write to
-        # collection_runs here; this keeps imports compatible with old DBs.
         for item in records:
-            normalized = quote_sql(item["normalized_title"])
+            product_id = quote_sql(item["product_id"])
+            listing_id = quote_sql(item["listing_id"])
             listing_key = quote_sql(item["listing_key"])
+            marketplace = quote_sql(item["site"])
             statements.append(
-                "INSERT OR IGNORE INTO products (normalized_title) "
-                f"VALUES ({normalized});"
+                """
+                INSERT OR IGNORE INTO tracker_products (id, title)
+                VALUES ({product_id}, {title});
+                """.format(
+                    product_id=product_id,
+                    title=quote_sql(item["title"]),
+                )
             )
             statements.append(
                 """
-                INSERT INTO marketplace_listings
-                    (product_id, marketplace, listing_key, title, url)
+                INSERT INTO tracker_marketplace_listings
+                    (id, product_id, marketplace, external_id, product_url)
                 VALUES (
-                    (SELECT product_id FROM products
-                     WHERE normalized_title = {normalized}),
-                    {marketplace}, {listing_key}, {title}, {url}
+                    {listing_id}, {product_id}, {marketplace},
+                    {listing_key}, {url}
                 )
-                ON CONFLICT(listing_key) DO UPDATE SET
+                ON CONFLICT(marketplace, external_id) DO UPDATE SET
                     product_id = excluded.product_id,
-                    marketplace = excluded.marketplace,
-                    title = excluded.title,
-                    url = COALESCE(excluded.url, marketplace_listings.url),
-                    last_seen_at = CURRENT_TIMESTAMP;
+                    product_url = COALESCE(
+                        excluded.product_url,
+                        tracker_marketplace_listings.product_url
+                    );
                 """.format(
-                    normalized=normalized,
-                    marketplace=quote_sql(item["site"]),
+                    listing_id=listing_id,
+                    product_id=product_id,
+                    marketplace=marketplace,
                     listing_key=listing_key,
-                    title=quote_sql(item["title"]),
                     url=quote_sql(item["url"]),
                 )
+            )
+            observation_id = quote_sql(
+                stable_id("o_", f"{file_hash}|{item['listing_key']}")
             )
             statements.append(
                 "INSERT OR IGNORE INTO price_observation_imports "
@@ -180,19 +192,17 @@ def build_sql(file_records: list[tuple[str, str, list[dict[str, object]]]]) -> s
             )
             statements.append(
                 """
-                INSERT INTO price_observations
-                    (listing_id, price, rating, source_file)
-                SELECT listing_id, {price}, {rating}, {source_file}
-                FROM marketplace_listings
-                WHERE listing_key = {listing_key}
+                INSERT OR IGNORE INTO tracker_price_observations
+                    (id, listing_id, observed_at, current_price, currency)
+                SELECT {observation_id}, id, CURRENT_TIMESTAMP, {price}, 'INR'
+                FROM tracker_marketplace_listings
+                WHERE marketplace = {marketplace}
+                  AND external_id = {listing_key}
                   AND changes() = 1;
                 """.format(
+                    observation_id=observation_id,
                     price=item["price"],
-                    rating=(
-                        str(item["rating"])
-                        if item["rating"] is not None else "NULL"
-                    ),
-                    source_file=quote_sql(source_file),
+                    marketplace=marketplace,
                     listing_key=listing_key,
                 )
             )
@@ -200,11 +210,6 @@ def build_sql(file_records: list[tuple[str, str, list[dict[str, object]]]]) -> s
 
 
 def _execute_remote_sql(sql_file: Path) -> None:
-    """Run Wrangler through cmd's normal shell parsing on Windows.
-
-    Do not manually wrap cmd.exe with /s /c: that combination caused the
-    embedded --file path quotes to be passed to Wrangler as literal quotes.
-    """
     command = (
         f'npx --yes wrangler --config "{CONFIG}" '
         f'd1 execute {DATABASE} --remote --yes --file "{sql_file}"'
@@ -221,7 +226,7 @@ def run_wrangler(sql_file: Path) -> None:
     if not schema_file.is_file():
         raise FileNotFoundError(f"Missing D1 schema: {schema_file}")
 
-    print("Checking/creating the D1 schema...")
+    print("Checking/creating the tracker D1 schema...")
     _execute_remote_sql(schema_file)
     print("Importing CSV observations...")
     _execute_remote_sql(sql_file)
