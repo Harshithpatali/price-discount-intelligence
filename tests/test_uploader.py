@@ -1,12 +1,11 @@
 from pathlib import Path
 
-import pytest
-
 from upload_to_d1 import (
     build_sql,
     parse_price,
     parse_rating,
     read_csv_records,
+    stable_id,
 )
 
 
@@ -20,6 +19,11 @@ def test_parse_rating_handles_star_text():
     assert parse_rating("4.2 out of 5 stars") == 4.2
     assert parse_rating("") is None
     assert parse_rating("No rating") is None
+
+
+def test_stable_ids_are_repeatable_and_namespaced():
+    assert stable_id("p_", "wireless mouse") == stable_id("p_", "wireless mouse")
+    assert stable_id("p_", "wireless mouse").startswith("p_")
 
 
 def test_reader_recovers_unquoted_commas_in_product_title(tmp_path: Path):
@@ -53,18 +57,31 @@ def test_reader_accepts_normal_quoted_csv_row(tmp_path: Path):
     assert records[0]["title"] == "Mouse, Wireless, Silent"
 
 
-def test_generated_sql_uses_idempotency_markers():
+def test_reader_rejects_unsupported_marketplace(tmp_path: Path):
+    csv_file = tmp_path / "products.csv"
+    csv_file.write_text(
+        "site,title,price,rating,url\nother,Item,100,4.0,https://example.test\n",
+        encoding="utf-8",
+    )
+    assert read_csv_records(csv_file) == []
+
+
+def test_generated_sql_targets_tracker_schema_and_is_idempotent():
     records = [{
         "site": "amazon",
         "title": "Wireless Mouse",
         "normalized_title": "wireless mouse",
+        "product_id": "p_abc",
+        "listing_id": "l_abc",
         "price": 597.0,
         "rating": 4.2,
         "url": "https://example.test/item",
         "listing_key": "https://example.test/item",
-        "source_file": "results_mobile.csv",
     }]
     sql = build_sql([("abc123", "results_mobile.csv", records)])
+    assert "INSERT OR IGNORE INTO tracker_products" in sql
+    assert "tracker_marketplace_listings" in sql
+    assert "tracker_price_observations" in sql
     assert "INSERT OR IGNORE INTO price_observation_imports" in sql
     assert "WHERE changes() = 1" in sql
-    assert "d1 execute" not in sql
+    assert "INSERT INTO products" not in sql
