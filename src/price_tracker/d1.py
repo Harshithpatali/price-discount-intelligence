@@ -29,11 +29,16 @@ class D1Client:
             json={"sql": sql, "params": list(params or [])},
             timeout=self.timeout,
         )
-        response.raise_for_status()
-        payload = response.json()
-        if not payload.get("success"):
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = {"errors": [{"message": response.text[:1000]}]}
+
+        if response.status_code >= 400 or not payload.get("success"):
             errors = payload.get("errors", [])
-            raise D1Error(f"D1 query failed: {errors}")
+            raise D1Error(
+                f"D1 HTTP {response.status_code}: {errors or response.text[:1000]}"
+            )
         results = payload.get("result") or []
         if not results:
             return []
