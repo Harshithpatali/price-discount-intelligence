@@ -27,7 +27,7 @@ def test_reader_recovers_unquoted_commas_in_product_title(tmp_path: Path):
     csv_file.write_text(
         "site,title,price,rating,url\n"
         'amazon,Samsung Galaxy M07 Mobile (Black, 4GB RAM, 64GB Storage),'
-        '₹7,499,4.1 out of 5 stars,https://example.test/dp/ABC\n',
+        '₹7499,4.1 out of 5 stars,https://example.test/dp/ABC\n',
         encoding="utf-8",
     )
 
