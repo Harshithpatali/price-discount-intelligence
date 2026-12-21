@@ -60,7 +60,7 @@ def test_reader_accepts_normal_quoted_csv_row(tmp_path: Path):
 def test_reader_rejects_unsupported_marketplace(tmp_path: Path):
     csv_file = tmp_path / "products.csv"
     csv_file.write_text(
-        "site,title,price,rating,url\nother,Item,100,4.0,https://example.test\n",
+        "site,title,price,rating,url\nbad source,Item,100,4.0,https://example.test\n",
         encoding="utf-8",
     )
     assert read_csv_records(csv_file) == []
@@ -90,9 +90,9 @@ def test_generated_sql_targets_tracker_schema_and_is_idempotent():
 def test_reader_accepts_authorized_source_slug(tmp_path: Path):
     csv_file = tmp_path / "catalog.csv"
     csv_file.write_text(
-        "site,title,price,rating,url\\n"
+        "site,title,price,rating,url\n"
         "permitted-catalogue,Acme Headphones,2499,4.4,"
-        "https://shop.example/products/acme\\n",
+        "https://shop.example/products/acme\n",
         encoding="utf-8",
     )
     records = read_csv_records(csv_file)
