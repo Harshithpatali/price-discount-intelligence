@@ -34,11 +34,12 @@ class D1Client:
         except ValueError:
             payload = {"errors": [{"message": response.text[:1000]}]}
 
-        if response.status_code >= 400 or not payload.get("success"):
+        status_code = getattr(response, "status_code", getattr(response, "status", 200))
+        response_text = getattr(response, "text", "")
+        if status_code >= 400 or not payload.get("success"):
             errors = payload.get("errors", [])
-            raise D1Error(
-                f"D1 HTTP {response.status_code}: {errors or response.text[:1000]}"
-            )
+            detail = errors or response_text[:1000] or payload
+            raise D1Error(f"D1 HTTP {status_code}: {detail}")
         results = payload.get("result") or []
         if not results:
             return []
