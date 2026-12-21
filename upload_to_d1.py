@@ -15,7 +15,6 @@ import hashlib
 import re
 import subprocess
 from pathlib import Path
-from typing import Iterable
 
 ROOT = Path(__file__).resolve().parent
 CONFIG = ROOT / "wrangler.toml"
@@ -57,12 +56,7 @@ def normalize_title(value: str) -> str:
 
 
 def read_csv_records(path: Path) -> list[dict[str, object]]:
-    """Read scraper CSV rows, recovering unquoted commas inside product titles.
-
-    The scraper writes five columns. If a title contains unquoted commas, the
-    CSV parser returns extra fields; the final three fields still represent
-    price, rating and URL, so the title can be safely reassembled.
-    """
+    """Read scraper CSV rows, recovering unquoted commas inside product titles."""
     records: list[dict[str, object]] = []
     with path.open("r", encoding="utf-8-sig", newline="") as handle:
         reader = csv.reader(handle)
@@ -85,9 +79,7 @@ def read_csv_records(path: Path) -> list[dict[str, object]]:
         for line_number, row in enumerate(reader, start=2):
             if not row or not any(field.strip() for field in row):
                 continue
-
             if len(row) > 5:
-                # Recover a title containing unquoted commas.
                 row = [row[0], ",".join(row[1:-3]), *row[-3:]]
             elif len(row) < 5:
                 row = row + [""] * (5 - len(row))
@@ -117,7 +109,6 @@ def read_csv_records(path: Path) -> list[dict[str, object]]:
                 "listing_key": listing_key,
                 "source_file": path.name,
             })
-
     return records
 
 
@@ -149,8 +140,6 @@ def build_sql(file_records: list[tuple[str, str, list[dict[str, object]]]]) -> s
             "(file_hash, source_file, rows_imported) VALUES "
             f"({quote_sql(file_hash)}, {quote_sql(source_file)}, {len(records)});"
         )
-        # changes() is evaluated immediately after INSERT OR IGNORE. This
-        # records a collection run only for a previously unseen file.
         statements.append(
             "INSERT INTO collection_runs (source_file, rows_imported) "
             f"SELECT {quote_sql(source_file)}, {len(records)} "
@@ -192,7 +181,6 @@ def build_sql(file_records: list[tuple[str, str, list[dict[str, object]]]]) -> s
                 "(file_hash, listing_key) VALUES "
                 f"({quote_sql(file_hash)}, {listing_key});"
             )
-            # Only create a price observation when the import marker was new.
             statements.append(
                 """
                 INSERT INTO price_observations
@@ -211,21 +199,20 @@ def build_sql(file_records: list[tuple[str, str, list[dict[str, object]]]]) -> s
                     listing_key=listing_key,
                 )
             )
-
     return "\n".join(statements) + "\n"
 
 
 def _execute_remote_sql(sql_file: Path) -> None:
-    # Windows requires cmd.exe to launch the npx.cmd shim.
+    """Run Wrangler through cmd's normal shell parsing on Windows.
+
+    Do not manually wrap cmd.exe with /s /c: that combination caused the
+    embedded --file path quotes to be passed to Wrangler as literal quotes.
+    """
     command = (
         f'npx --yes wrangler --config "{CONFIG}" '
         f'd1 execute {DATABASE} --remote --yes --file "{sql_file}"'
     )
-    subprocess.run(
-        ["cmd.exe", "/d", "/s", "/c", command],
-        cwd=ROOT,
-        check=True,
-    )
+    subprocess.run(command, cwd=ROOT, check=True, shell=True)
 
 
 def run_wrangler(sql_file: Path) -> None:
@@ -237,7 +224,6 @@ def run_wrangler(sql_file: Path) -> None:
     if not schema_file.is_file():
         raise FileNotFoundError(f"Missing D1 schema: {schema_file}")
 
-    # Safe to repeat: schema.sql uses CREATE TABLE/INDEX IF NOT EXISTS.
     print("Checking/creating the D1 schema...")
     _execute_remote_sql(schema_file)
     print("Importing CSV observations...")
@@ -249,14 +235,11 @@ def main() -> None:
         description="Import local scraper CSV files into Cloudflare D1."
     )
     parser.add_argument(
-        "--csv",
-        action="append",
-        dest="csv_files",
+        "--csv", action="append", dest="csv_files",
         help="CSV path (repeat this option to import multiple files).",
     )
     parser.add_argument(
-        "--dry-run",
-        action="store_true",
+        "--dry-run", action="store_true",
         help="Generate the SQL file without sending it to Cloudflare.",
     )
     args = parser.parse_args()
