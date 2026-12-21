@@ -43,6 +43,8 @@ def normalize_frame(frame: pd.DataFrame) -> tuple[pd.DataFrame, int]:
         data["brand"] = None
     if "category" not in data:
         data["category"] = None
+    if "product_url" not in data:
+        data["product_url"] = None
     for column in ("availability", "brand", "category", "product_url"):
         data[column] = data[column].map(_clean_text)
 
