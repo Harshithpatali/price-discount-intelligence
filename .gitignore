@@ -1,0 +1,17 @@
+@"
+.env
+.env.*
+!.env.example
+browser_profile/
+__pycache__/
+.pytest_cache/
+.venv/
+venv/
+raw_html/
+fixtures/
+results_*.csv
+*.db
+*.sqlite
+*.log
+*.pyc
+"@ | Set-Content .gitignore
