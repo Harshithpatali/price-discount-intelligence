@@ -92,7 +92,7 @@ def read_csv_records(path: Path) -> list[dict[str, object]]:
             site = site.casefold()
             if (
                 not site or not title or price is None or price <= 0
-                or site not in {"amazon", "flipkart"}
+                or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,49}", site)
             ):
                 print(
                     f"Skipping invalid row in {path.name}:{line_number}: "
