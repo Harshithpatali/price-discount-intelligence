@@ -27,6 +27,12 @@ jobs:
         run: pytest
         env:
           PYTHONPATH: src
+      - name: Apply backward-compatible D1 schema migration
+        run: python scripts/migrate_d1.py
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
       - name: Collect illustrative CSV into D1
         run: price-tracker collect --csv data/sample_products.csv
         env:
