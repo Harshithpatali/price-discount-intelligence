@@ -140,12 +140,9 @@ def build_sql(file_records: list[tuple[str, str, list[dict[str, object]]]]) -> s
             "(file_hash, source_file, rows_imported) VALUES "
             f"({quote_sql(file_hash)}, {quote_sql(source_file)}, {len(records)});"
         )
-        statements.append(
-            "INSERT INTO collection_runs (source_file, rows_imported) "
-            f"SELECT {quote_sql(source_file)}, {len(records)} "
-            "WHERE changes() = 1;"
-        )
-
+        # collection_runs has legacy schemas in existing D1 databases.
+        # CSV import tracking is handled by csv_imports, so do not write to
+        # collection_runs here; this keeps imports compatible with old DBs.
         for item in records:
             normalized = quote_sql(item["normalized_title"])
             listing_key = quote_sql(item["listing_key"])
