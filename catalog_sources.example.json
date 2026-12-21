@@ -1,0 +1,26 @@
+{
+  "target_products": 5000,
+  "categories": [
+    "mobiles",
+    "laptops",
+    "headphones-audio",
+    "computer-accessories",
+    "home-appliances",
+    "fashion",
+    "grocery-fmcg",
+    "televisions-entertainment",
+    "cameras-accessories",
+    "personal-care"
+  ],
+  "sources": [
+    {
+      "name": "replace-with-authorized-catalogue",
+      "category": "mobiles",
+      "permission_confirmed": false,
+      "allowed_domains": [],
+      "start_urls": [],
+      "max_pages": 500,
+      "delay_seconds": 4
+    }
+  ]
+}
