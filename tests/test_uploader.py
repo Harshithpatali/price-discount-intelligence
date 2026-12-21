@@ -85,3 +85,16 @@ def test_generated_sql_targets_tracker_schema_and_is_idempotent():
     assert "INSERT OR IGNORE INTO price_observation_imports" in sql
     assert "WHERE changes() = 1" in sql
     assert "INSERT INTO products" not in sql
+
+
+def test_reader_accepts_authorized_source_slug(tmp_path: Path):
+    csv_file = tmp_path / "catalog.csv"
+    csv_file.write_text(
+        "site,title,price,rating,url\\n"
+        "permitted-catalogue,Acme Headphones,2499,4.4,"
+        "https://shop.example/products/acme\\n",
+        encoding="utf-8",
+    )
+    records = read_csv_records(csv_file)
+    assert len(records) == 1
+    assert records[0]["site"] == "permitted-catalogue"
