@@ -1,9 +1,28 @@
-# Price & Discount Intelligence Tracker — Local CSV to Cloudflare D1
+# Price & Discount Intelligence Tracker
 
-This repository collects small, manually initiated product-search snapshots and
-imports the resulting CSV files into your existing Cloudflare D1 database.
-Use official affiliate APIs for ongoing or higher-volume collection. Do not
-bypass CAPTCHAs, access controls, or site bot protections.
+A permission-aware product catalogue and price-observation pipeline that collects
+structured product data from explicitly authorized public catalogues and stores
+it in Cloudflare D1.
+
+**Collection is not enabled for a website merely because its pages are public.**
+Before configuring a source, review its current terms, robots.txt, licence and
+your authorization for automated access and reuse. Do not bypass logins,
+CAPTCHAs, access controls, rate limits or bot protections.
+
+## Current collection policy
+
+- Amazon.in and Flipkart direct HTML scraping adapters have been retired.
+  Their published terms restrict automated page scraping/monitoring through
+  methods not purposely made available. Add them only if you obtain a permitted
+  interface or written authorization that covers your use.
+- The generic crawler accepts only configured HTTPS domains and category URLs.
+- A source must have `permission_confirmed: true`; this is an operator attestation,
+  not a legal determination by this software.
+- The crawler checks robots.txt, applies a minimum 2-second per-host delay,
+  stays within the domain allowlist, and stops on access-denied/verification
+  responses. It does not rotate proxies, solve CAPTCHAs, or evade restrictions.
+- Product extraction uses Schema.org JSON-LD Product/Offer fields. Pages without
+  a structured product name and numeric offer price are not imported.
 
 ## 1. Install
 
@@ -12,114 +31,105 @@ Windows PowerShell:
 ```powershell
 cd D:\product_scraper
 python -m pip install -r requirements.txt
-npm --version
-npx wrangler --version
 ```
 
-## 2. Authenticate Wrangler locally
+## 2. Configure authorized catalogue sources
+
+Copy the example:
 
 ```powershell
-npx wrangler login
-npx wrangler whoami
+Copy-Item catalog_sources.example.json catalog_sources.json
+notepad catalog_sources.json
 ```
 
-The repository's `wrangler.toml` maps the local binding `DB` to the existing
-Cloudflare D1 database. Do not create a second database and do not put API
-tokens in source code.
+For each source, fill in:
+- `name`: short lowercase identifier (becomes the marketplace/source value);
+- `category`: one of your product categories;
+- `permission_confirmed`: set true only after you have confirmed the source
+  permits your intended automated access and reuse;
+- `allowed_domains`: exact domains the crawler may visit;
+- `start_urls`: category/listing pages you are authorized to crawl;
+- `max_pages`: per-source page ceiling;
+- `delay_seconds`: requested delay (the crawler enforces at least 2 seconds).
 
-Test the remote connection:
+The example deliberately contains no live website URLs. Do not guess category
+URLs or treat a robots.txt allowance as permission overriding website terms.
+
+Ten initial category targets:
+1. Mobiles
+2. Laptops
+3. Headphones and audio
+4. Computer accessories
+5. Home appliances
+6. Fashion
+7. Grocery and FMCG
+8. TVs and entertainment
+9. Cameras and accessories
+10. Personal care
+
+## 3. Collect up to 5,000 unique products
 
 ```powershell
-npx wrangler d1 execute DB --remote --command "SELECT 1 AS connection_test;"
+python catalog_scraper.py --target 5000
 ```
 
-## 3. Create the database schema (first run only)
+Optional custom config/output:
 
 ```powershell
-npx wrangler d1 execute DB --remote --file=cloudflare/schema.sql
+python catalog_scraper.py --config catalog_sources.json --output results_catalog.csv --target 5000
 ```
 
-The schema command uses `CREATE TABLE IF NOT EXISTS`, so it can safely be run
-again. It creates products, marketplace listings, price observations,
-collection runs, and CSV import-deduplication tables.
+The crawler follows product-detail links and explicit next-page links on the
+configured domains. It uses GTIN/SKU when available, otherwise normalized
+brand + product title, to estimate unique product identities. A source may
+yield fewer products than expected; the script reports actual coverage and
+never fabricates rows to reach the target.
 
-## 4. Collect CSV files locally
+The output is compatible with the D1 uploader:
+`site,title,price,rating,url`. Each row represents a source listing; one product
+may have more than one listing if it appears at multiple authorized sources.
 
-Run the scraper manually. Browser mode opens your local Chrome; if a site
-requires verification, complete it yourself. Do not automate or evade checks.
+## 4. Validate and upload to Cloudflare D1
+
+First run a dry run:
 
 ```powershell
-python scraper.py "mobile" --mode browser
-python scraper.py "wireless mouse" --mode browser
+python upload_to_d1.py --csv results_catalog.csv --dry-run
 ```
 
-The generated files are `results_mobile.csv` and
-`results_wireless_mouse.csv`. They are ignored by Git and stay on your PC.
-
-## 5. Validate and upload
-
-Optional local preflight:
+Then upload:
 
 ```powershell
-python prepare_scraped_csv.py
+python upload_to_d1.py --csv results_catalog.csv
 ```
 
-Generate SQL without uploading:
+Wrangler uses your local `npx wrangler login` session. No API token should be
+committed to the repository.
+
+## 5. Verify the tracker tables
 
 ```powershell
-python upload_to_d1.py --dry-run
+npx wrangler d1 execute DB --remote --command "SELECT COUNT(*) AS unique_products FROM tracker_products;"
+npx wrangler d1 execute DB --remote --command "SELECT marketplace, COUNT(*) AS listings FROM tracker_marketplace_listings GROUP BY marketplace;"
+npx wrangler d1 execute DB --remote --command "SELECT COUNT(*) AS observations FROM tracker_price_observations;"
 ```
 
-Upload both default CSVs:
-
-```powershell
-python upload_to_d1.py
-```
-
-Or specify files:
-
-```powershell
-python upload_to_d1.py --csv results_mobile.csv --csv results_wireless_mouse.csv
-```
-
-The uploader:
-- repairs unquoted commas in product titles when the final price/rating/URL
-  columns are still present;
-- converts INR strings (for example, `₹1,299`) to numeric rupee values;
-- parses ratings such as `4.2 out of 5 stars`;
-- upserts products and marketplace listings;
-- records price observations in D1;
-- uses a SHA-256 fingerprint of each CSV plus listing key to avoid inserting
-  the same CSV snapshot twice.
-
-If you collect a new snapshot, the CSV content changes and it can create new
-historical observations even when a product's price has not changed. If a
-file's bytes are identical to an already imported file, it is skipped.
-
-Wrangler uses the local `wrangler login` session. GitHub Actions secrets are
-not automatically available to a local PowerShell process and are not needed
-for this workflow.
-
-## 6. Verify records in Cloudflare D1
-
-Table counts:
-
-```powershell
-npx wrangler d1 execute DB --remote --command "SELECT 'products' AS table_name, COUNT(*) AS total FROM products UNION ALL SELECT 'marketplace_listings', COUNT(*) FROM marketplace_listings UNION ALL SELECT 'price_observations', COUNT(*) FROM price_observations UNION ALL SELECT 'collection_runs', COUNT(*) FROM collection_runs;"
-```
-
-Latest observations:
-
-```powershell
-npx wrangler d1 execute DB --remote --command "SELECT p.normalized_title, l.marketplace, l.title, o.price, o.rating, o.observed_at FROM price_observations o JOIN marketplace_listings l ON o.listing_id=l.listing_id JOIN products p ON l.product_id=p.product_id ORDER BY o.observed_at DESC LIMIT 25;"
-```
-
-## Tests
+## 6. Tests
 
 ```powershell
 python -m pytest -q
-python -m compileall -q scraper.py parsers.py upload_to_d1.py prepare_scraped_csv.py
+python -m compileall -q catalog_scraper.py scraper.py parsers.py upload_to_d1.py prepare_scraped_csv.py
 ```
 
-The tests use local fixture CSV/HTML and do not contact Amazon, Flipkart, or
-Cloudflare.
+Tests use local HTML fixtures and do not contact any website or Cloudflare.
+
+## Data quality and interpretation
+
+- A scraped offer price is a point-in-time observation, not a guarantee of
+  current checkout price, shipping cost, stock, or seller eligibility.
+- Rating is optional and source-dependent.
+- Historical price trends become meaningful only after repeated, comparable
+  observations for the same listing.
+- Product deduplication by GTIN/SKU is stronger than title matching; title
+  matching can merge distinct variants or split renamed products and should be
+  reviewed before publishing analytics.
