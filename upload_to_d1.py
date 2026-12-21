@@ -215,12 +215,7 @@ def build_sql(file_records: list[tuple[str, str, list[dict[str, object]]]]) -> s
     return "\n".join(statements) + "\n"
 
 
-def run_wrangler(sql_file: Path) -> None:
-    if not CONFIG.is_file():
-        raise FileNotFoundError(
-            f"Missing {CONFIG.name}. Pull the latest repository changes first."
-        )
-
+def _execute_remote_sql(sql_file: Path) -> None:
     # Windows requires cmd.exe to launch the npx.cmd shim.
     command = (
         f'npx --yes wrangler --config "{CONFIG}" '
@@ -231,6 +226,22 @@ def run_wrangler(sql_file: Path) -> None:
         cwd=ROOT,
         check=True,
     )
+
+
+def run_wrangler(sql_file: Path) -> None:
+    if not CONFIG.is_file():
+        raise FileNotFoundError(
+            f"Missing {CONFIG.name}. Pull the latest repository changes first."
+        )
+    schema_file = ROOT / "cloudflare" / "schema.sql"
+    if not schema_file.is_file():
+        raise FileNotFoundError(f"Missing D1 schema: {schema_file}")
+
+    # Safe to repeat: schema.sql uses CREATE TABLE/INDEX IF NOT EXISTS.
+    print("Checking/creating the D1 schema...")
+    _execute_remote_sql(schema_file)
+    print("Importing CSV observations...")
+    _execute_remote_sql(sql_file)
 
 
 def main() -> None:
