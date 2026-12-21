@@ -21,6 +21,8 @@ def main() -> None:
         client = D1Client(settings.account_id, settings.database_id, settings.api_token)
         result = collect_csv(args.csv, client, settings.parquet_dir)
         print(result)
+        if result["status"] == "failed":
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":
