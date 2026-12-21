@@ -1,0 +1,7 @@
+name = "price-discount-intelligence-local"
+compatibility_date = "2026-12-22"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "price-discount-intelligence"
+database_id = "74b50f9e-a4f5-4486-9875-74092488fa7c"
