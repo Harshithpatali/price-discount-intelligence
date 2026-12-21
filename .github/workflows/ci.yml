@@ -24,4 +24,4 @@ jobs:
       - name: Run tests
         run: python -m pytest -q
       - name: Compile Python sources
-        run: python -m compileall -q scraper.py parsers.py upload_to_d1.py prepare_scraped_csv.py
+        run: python -m compileall -q catalog_scraper.py scraper.py parsers.py upload_to_d1.py prepare_scraped_csv.py
