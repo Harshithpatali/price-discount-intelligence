@@ -1,0 +1,4 @@
+marketplace,external_id,title,brand,category,current_price,mrp,currency,product_url,availability,observed_at
+demo,DEMO-001,Illustrative Wireless Mouse,ExampleCo,Electronics,799,999,INR,,in_stock,2026-12-21T09:00:00Z
+demo,DEMO-002,Illustrative Steel Bottle,SampleWorks,Home,499,599,INR,,in_stock,2026-12-21T09:00:00Z
+demo,DEMO-003,Illustrative USB-C Cable,ExampleCo,Accessories,299,399,INR,,in_stock,2026-12-21T09:00:00Z
