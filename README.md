@@ -68,7 +68,7 @@ Set these environment variables locally (never commit `.env`):
 - `D1_DATABASE_ID` — target D1 database UUID.
 - `PARQUET_DIR` — optional local Parquet output directory (defaults to `data/parquet`).
 
-Apply the migration to the intended D1 database using Wrangler:
+The workflow applies an idempotent compatibility migration that creates isolated `tracker_*` tables. This avoids colliding with any older tables already present in the selected D1 database. For manual setup, the same migration runs automatically in GitHub Actions before collection. The original baseline SQL remains available for reference:
 
 ```bash
 npx wrangler d1 execute price-discount-intelligence --remote --file=cloudflare/migrations/0001_initial_schema.sql
