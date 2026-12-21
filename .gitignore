@@ -10,6 +10,7 @@ venv/
 raw_html/
 fixtures/
 results_*.csv
+cloudflare/import_generated.sql
 *.db
 *.sqlite
 *.log
