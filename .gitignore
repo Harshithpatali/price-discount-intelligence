@@ -14,3 +14,4 @@ cloudflare/import_generated.sql
 *.db
 *.sqlite
 *.log
+catalog_sources.json
