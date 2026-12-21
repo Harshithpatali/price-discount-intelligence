@@ -70,7 +70,7 @@ def collect_csv(csv_path: str | Path, d1: Any, parquet_dir: str | Path) -> dict[
     frame = pd.read_csv(source)
     normalized, rejected = normalize_frame(frame)
     run_rows = d1.query(
-        "INSERT INTO collection_runs (id, source, status, rows_read, rows_rejected) "
+        "INSERT INTO tracker_collection_runs (id, source, status, rows_read, rows_rejected) "
         "VALUES (lower(hex(randomblob(16))), ?, 'running', ?, ?) RETURNING id",
         [source.name, len(frame), rejected],
     )
@@ -81,28 +81,28 @@ def collect_csv(csv_path: str | Path, d1: Any, parquet_dir: str | Path) -> dict[
     for row in normalized.to_dict(orient="records"):
         try:
             product = d1.query(
-                "SELECT id FROM products WHERE title = ? AND IFNULL(brand, '') = IFNULL(?, '') LIMIT 1",
+                "SELECT id FROM tracker_products WHERE title = ? AND IFNULL(brand, '') = IFNULL(?, '') LIMIT 1",
                 [row["title"], row.get("brand")],
             )
             if product:
                 product_id = product[0]["id"]
             else:
                 created = d1.query(
-                    "INSERT INTO products (id, title, brand, category) "
+                    "INSERT INTO tracker_products (id, title, brand, category) "
                     "VALUES (lower(hex(randomblob(16))), ?, ?, ?) RETURNING id",
                     [row["title"], row.get("brand"), row.get("category") or "Uncategorized"],
                 )
                 product_id = created[0]["id"]
 
             listing = d1.query(
-                "SELECT id FROM marketplace_listings WHERE marketplace = ? AND external_id = ? LIMIT 1",
+                "SELECT id FROM tracker_marketplace_listings WHERE marketplace = ? AND external_id = ? LIMIT 1",
                 [row["marketplace"], row["external_id"]],
             )
             if listing:
                 listing_id = listing[0]["id"]
             else:
                 created = d1.query(
-                    "INSERT INTO marketplace_listings "
+                    "INSERT INTO tracker_marketplace_listings "
                     "(id, product_id, marketplace, external_id, product_url) "
                     "VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?) RETURNING id",
                     [product_id, row["marketplace"], row["external_id"], row.get("product_url")],
@@ -110,7 +110,7 @@ def collect_csv(csv_path: str | Path, d1: Any, parquet_dir: str | Path) -> dict[
                 listing_id = created[0]["id"]
 
             result = d1.query(
-                "INSERT OR IGNORE INTO price_observations "
+                "INSERT OR IGNORE INTO tracker_price_observations "
                 "(id, listing_id, observed_at, current_price, mrp, currency, availability, discount_pct) "
                 "VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ?, ?) RETURNING id",
                 [
@@ -132,7 +132,7 @@ def collect_csv(csv_path: str | Path, d1: Any, parquet_dir: str | Path) -> dict[
     status = "failed" if errors and inserted == 0 else "partial" if errors or rejected else "success"
     error_message = "; ".join(errors[:10]) if errors else None
     d1.query(
-        "UPDATE collection_runs SET status = ?, finished_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), "
+        "UPDATE tracker_collection_runs SET status = ?, finished_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), "
         "rows_inserted = ?, error_message = ? WHERE id = ?",
         [status, inserted, error_message, run_id],
     )
