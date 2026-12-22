@@ -211,7 +211,7 @@ def build_sql(file_records: list[tuple[str, str, list[dict[str, object]]]]) -> s
 
 def _execute_remote_sql(sql_file: Path) -> None:
     command = (
-        f'npx --yes wrangler --config "{CONFIG}" '
+        f'npx --yes wrangler@4 --config "{CONFIG}" '
         f'd1 execute {DATABASE} --remote --yes --file "{sql_file}"'
     )
     subprocess.run(command, cwd=ROOT, check=True, shell=True)
