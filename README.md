@@ -114,7 +114,42 @@ npx wrangler d1 execute DB --remote --command "SELECT marketplace, COUNT(*) AS l
 npx wrangler d1 execute DB --remote --command "SELECT COUNT(*) AS observations FROM tracker_price_observations;"
 ```
 
-## 6. Tests
+
+## 7. Run collection automatically with GitHub Actions
+
+The scheduled workflow is `.github/workflows/catalogue-collection.yml`. It runs
+daily at 09:00 India Standard Time (03:30 UTC) and can also be started manually
+from the Actions tab.
+
+Before enabling it, add these repository Actions secrets under
+**Settings → Secrets and variables → Actions → New repository secret**:
+
+- `CATALOG_SOURCES_JSON`: the complete JSON contents of your private
+  `catalog_sources.json`. Set `permission_confirmed: true` only for sources
+  you have independently verified you are authorized to crawl.
+- `CLOUDFLARE_API_TOKEN`: a Cloudflare API token with permission to write to
+  the target D1 database.
+- `CLOUDFLARE_ACCOUNT_ID`: your Cloudflare account ID.
+
+The D1 database ID and binding are already declared in `wrangler.toml`.
+Never commit the private source configuration or Cloudflare token.
+
+To start a run manually:
+1. Open the repository on GitHub.
+2. Select **Actions → Scheduled product catalogue collection**.
+3. Select **Run workflow**, choose the target (default 5000), and confirm.
+4. Open the run to inspect logs. Download the CSV/SQL artifact if needed.
+
+The workflow writes the private source JSON only on the temporary GitHub runner,
+collects the configured sources, validates the CSV, uploads it to D1, and saves
+a 14-day run artifact. It does not push collected product data back to Git.
+
+Scheduled runs are best-effort: GitHub may delay cron starts during high load.
+The workflow cannot collect from a source that blocks automation or whose terms
+do not permit the configured use. A 5,000 target is a target, not a guarantee;
+the run reports actual unique product coverage.
+
+## 8. Tests
 
 ```powershell
 python -m pytest -q
