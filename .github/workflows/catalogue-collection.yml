@@ -1,0 +1,105 @@
+name: Scheduled product catalogue collection
+
+on:
+  schedule:
+    # 09:00 Asia/Kolkata (03:30 UTC) every day
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Unique product target for this run"
+        required: false
+        default: "5000"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduled-catalogue-collection
+  cancel-in-progress: false
+
+jobs:
+  collect-and-upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Check required secrets
+        env:
+          CATALOG_SOURCES_JSON: ${{ secrets.CATALOG_SOURCES_JSON }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CATALOG_SOURCES_JSON" || { echo "::error::Add CATALOG_SOURCES_JSON in repository Actions secrets."; exit 1; }
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Add CLOUDFLARE_API_TOKEN in repository Actions secrets."; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Add CLOUDFLARE_ACCOUNT_ID in repository Actions secrets."; exit 1; }
+
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Install Wrangler
+        run: npm install --global wrangler@4
+
+      - name: Write private source configuration
+        env:
+          CATALOG_SOURCES_JSON: ${{ secrets.CATALOG_SOURCES_JSON }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          raw = os.environ["CATALOG_SOURCES_JSON"]
+          config = json.loads(raw)
+          sources = config.get("sources", [])
+          permitted = [
+              source for source in sources
+              if source.get("permission_confirmed") is True
+              and source.get("allowed_domains")
+              and source.get("start_urls")
+          ]
+          if not permitted:
+              raise SystemExit(
+                  "CATALOG_SOURCES_JSON must contain at least one source with "
+                  "permission_confirmed=true, allowed_domains and start_urls."
+              )
+          Path("catalog_sources.json").write_text(
+              json.dumps(config, ensure_ascii=False, indent=2),
+              encoding="utf-8",
+          )
+          print(f"Configured {len(permitted)} authorized source(s).")
+          PY
+
+      - name: Collect product catalogue
+        env:
+          TARGET_PRODUCTS: ${{ github.event.inputs.target || '5000' }}
+        run: python catalog_scraper.py --config catalog_sources.json --output results_catalog.csv --target "$TARGET_PRODUCTS"
+
+      - name: Validate generated CSV
+        run: python prepare_scraped_csv.py --csv results_catalog.csv
+
+      - name: Upload observations to Cloudflare D1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python upload_to_d1.py --csv results_catalog.csv
+
+      - name: Save collection CSV and generated SQL as run artifacts
+        if: always() && hashFiles('results_catalog.csv') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: product-catalogue-${{ github.run_number }}
+          path: |
+            results_catalog.csv
+            cloudflare/import_generated.sql
+          if-no-files-found: ignore
+          retention-days: 14
